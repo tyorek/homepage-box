@@ -14,7 +14,7 @@ while IFS=$'\t' read -r src dst mode owner restart; do
     [[ "$owner" =~ ^[a-z_][a-z0-9_-]*:[a-z_][a-z0-9_-]*$ ]] || bad "$src: owner '$owner'"
     [[ "$dst" == /* ]] || bad "$src: install path must be absolute"
 done < manifest.tsv
-for f in $(git ls-files 2>/dev/null | grep -vE '^(tests|deploy)/|^manifest.tsv$|^README.md$|^CLAUDE.md$|^\.gitignore$|^viewer/links.tsv$'); do
+for f in $(git ls-files 2>/dev/null | grep -vE '^(tests|deploy)/|^manifest.tsv$|^README.md$|^LICENSE$|^CLAUDE.md$|^\.gitignore$|^viewer/links.tsv$'); do
     grep -q "^$f	" manifest.tsv || bad "$f is tracked but not in manifest.tsv (it would never be installed)"
 done
 
