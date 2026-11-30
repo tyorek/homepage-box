@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""lab-graphs: collect the data behind Homepage's two live graphs.
+
+Runs as a long-lived service (lab-graphs.service, user labgraphs) on the Homepage container.
+  - WAN traffic: every 10 s, reads the router's WAN interface byte counters over the RouterOS REST API
+    (read-only `homepage` account) and turns the deltas into Mbps down/up.
+  - DNS queries: every 60 s, reads Technitium's per-minute LastHour chart from primenodetls (LAN) and
+    buauth (DMZ) with Homepage's view-only keys.
+Writes /var/lib/lab-graphs/graphs.json (served by digest-viewer at /graphs.json), keeping 60 minutes.
+Credentials come from /etc/homepage/secrets.env via systemd's EnvironmentFile; nothing is stored here.
+"""
+import base64, json, os, ssl, time, urllib.request
+from datetime import datetime, timezone
+
+ROUTER = os.environ.get("LG_ROUTER", "https://192.168.99.1:8443")
+ROUTER_USER = os.environ.get("LG_ROUTER_USER", "homepage")
+ROUTER_PASS = os.environ.get("HOMEPAGE_VAR_MIKROTIK_PASSWORD", "")
+WAN_IF = os.environ.get("LG_WAN_IF", "ether1")
+TECHNITIUM = [  # series key, url, env var holding the key
+    ("lan", os.environ.get("LG_LAN_DNS", "http://192.168.15.9:5380"), "HOMEPAGE_VAR_TECHNITIUM_PRIMENODE_KEY"),
+    ("dmz", os.environ.get("LG_DMZ_DNS", "http://10.20.0.9:5380"), "HOMEPAGE_VAR_TECHNITIUM_BUAUTH_KEY"),
+]
+# Public handoff = the RB5009 <-> OPNsense link (VLAN 100, 172.16.255.0/30), read on the router like WAN_IF
+HANDOFF_IF = os.environ.get("LG_HANDOFF_IF", "vlan100-public-handoff")
+# DMZ uplink = the router's ether1 trunk to OPNsense (VLAN 10 DMZ + VLAN 100 handoff)
+DMZUP_IF = os.environ.get("LG_DMZUP_IF", "ether1")
+# WAN = OPNsense's WAN port (VM 109 net1, modem side), from Proxmox with Homepage's read-only token
+PVE = os.environ.get("LG_PVE", "https://192.168.99.2:8006")
+PVE_AUTH = "PVEAPIToken={}={}".format(os.environ.get("HOMEPAGE_VAR_PROXMOX_TOKEN_ID", ""),
+                                      os.environ.get("HOMEPAGE_VAR_PROXMOX_TOKEN_SECRET", ""))
+WAN_VMID = os.environ.get("LG_WAN_VMID", "109")
+WAN_NET = os.environ.get("LG_WAN_NET", "net1")
+WAN_LABEL = f"fw-edge vm{WAN_VMID} {WAN_NET}"
+STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/lab-graphs")
+OUT = os.path.join(STATE, "graphs.json")
+SPAN = 3600
+WAN_EVERY, DNS_EVERY = 10, 60
+
+NOVERIFY = ssl.create_default_context()
+NOVERIFY.check_hostname = False
+NOVERIFY.verify_mode = ssl.CERT_NONE   # router uses its own self-signed cert, same as Homepage's tile
+
+
+def get_json(url, auth=None, timeout=8, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
+    if auth:
+        req.add_header("Authorization", "Basic " + base64.b64encode(auth.encode()).decode())
+    ctx = NOVERIFY if url.startswith("https") else None
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        return json.loads(r.read().decode())
+
+
+def load():
+    try:
+        d = json.load(open(OUT))
+        assert "wan" in d and "dns" in d
+        if d["wan"].get("iface") != WAN_LABEL:   # source changed: start the WAN series fresh
+            d["wan"] = {"iface": WAN_LABEL, "t": [], "down": [], "up": []}
+        d.setdefault("dmzup", {"iface": DMZUP_IF, "t": [], "down": [], "up": []})
+        d.setdefault("handoff", {"iface": HANDOFF_IF, "t": [], "down": [], "up": []})
+        return d
+    except Exception:
+        return {"wan": {"iface": WAN_IF, "t": [], "down": [], "up": []},
+                "dns": {"t": [], "lan": [], "dmz": []},
+                "handoff": {"iface": HANDOFF_IF, "t": [], "down": [], "up": []},
+                "errors": {}}
+
+
+def save(d):
+    d["updated"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    tmp = OUT + ".new"
+    with open(tmp, "w") as f:
+        json.dump(d, f, separators=(",", ":"))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, OUT)
+
+
+def trim(series, keys, now):
+    keep = [i for i, t in enumerate(series["t"]) if now - t <= SPAN]
+    for k in ["t"] + keys:
+        series[k] = [series[k][i] for i in keep]
+
+
+def wan_counters():
+    # Proxmox counts from the VM's side: "in" = received by OPNsense's WAN port (download), "out" = upload.
+    rows = get_json(f"{PVE}/api2/json/nodes/pve/netstat", headers={"Authorization": PVE_AUTH})["data"]
+    row = next(r for r in rows if str(r.get("vmid")) == WAN_VMID and r.get("dev") == WAN_NET)
+    return int(row["in"]), int(row["out"])
+
+
+def dmzup_counters():
+    # On the router: rx on ether1 = coming from OPNsense (download), tx = upload.
+    rows = get_json(f"{ROUTER}/rest/interface?name={DMZUP_IF}&.proplist=name,rx-byte,tx-byte",
+                    auth=f"{ROUTER_USER}:{ROUTER_PASS}")
+    row = rows[0] if isinstance(rows, list) and rows else rows
+    return int(row["rx-byte"]), int(row["tx-byte"])
+
+
+def handoff_counters():
+    # On the router: rx on the handoff VLAN = coming from OPNsense (download), tx = upload.
+    rows = get_json(f"{ROUTER}/rest/interface?name={HANDOFF_IF}&.proplist=name,rx-byte,tx-byte",
+                    auth=f"{ROUTER_USER}:{ROUTER_PASS}")
+    row = rows[0] if isinstance(rows, list) and rows else rows
+    return int(row["rx-byte"]), int(row["tx-byte"])
+
+
+def parse_label(s):
+    try:
+        return int(datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp())
+    except Exception:
+        return None
+
+
+def dns_minutes(url, key):
+    d = get_json(f"{url}/api/dashboard/stats/get?token={key}&type=LastHour&utc=true")
+    if d.get("status") != "ok":
+        raise RuntimeError(f"Technitium status {d.get('status')}")
+    chart = d["response"]["mainChartData"]
+    total = next((ds for ds in chart["datasets"] if ds.get("label", "").lower() == "total"), chart["datasets"][0])
+    vals = total["data"]
+    stamps = [parse_label(l) for l in chart.get("labels", [])]
+    if len(stamps) != len(vals) or None in stamps:   # fall back to "one per minute, ending now"
+        end = int(time.time()) // 60 * 60
+        stamps = [end - 60 * (len(vals) - 1 - i) for i in range(len(vals))]
+    return dict(zip(stamps, vals))
+
+
+def main():
+    data = load()
+    prev = None          # (time, rx, tx)
+    prev_h = None        # (time, down bytes, up bytes) for the public handoff
+    prev_d = None        # same for the DMZ uplink (ether1)
+    next_dns = 0
+    while True:
+        now = time.time()
+        # --- WAN
+        try:
+            rx, tx = wan_counters()
+            if prev and rx >= prev[1] and tx >= prev[2] and now > prev[0]:
+                dt = now - prev[0]
+                w = data["wan"]
+                w["t"].append(int(now))
+                w["down"].append(round((rx - prev[1]) * 8 / dt / 1e6, 2))
+                w["up"].append(round((tx - prev[2]) * 8 / dt / 1e6, 2))
+            prev = (now, rx, tx)
+            data["errors"].pop("wan", None)
+        except Exception as e:
+            prev = None
+            data["errors"]["wan"] = str(e)[:200]
+            w = data["wan"]
+            w["t"].append(int(now)); w["down"].append(None); w["up"].append(None)
+        data["wan"]["iface"] = WAN_LABEL
+        trim(data["wan"], ["down", "up"], now)
+        # --- Public handoff (OPNsense WAN NIC)
+        try:
+            dn, upb = handoff_counters()
+            if prev_h and dn >= prev_h[1] and upb >= prev_h[2] and now > prev_h[0]:
+                dt = now - prev_h[0]
+                h = data["handoff"]
+                h["t"].append(int(now))
+                h["down"].append(round((dn - prev_h[1]) * 8 / dt / 1e6, 2))
+                h["up"].append(round((upb - prev_h[2]) * 8 / dt / 1e6, 2))
+            prev_h = (now, dn, upb)
+            data["errors"].pop("handoff", None)
+        except Exception as e:
+            prev_h = None
+            data["errors"]["handoff"] = str(e)[:200]
+            h = data["handoff"]
+            h["t"].append(int(now)); h["down"].append(None); h["up"].append(None)
+        data["handoff"]["iface"] = HANDOFF_IF
+        trim(data["handoff"], ["down", "up"], now)
+        # --- DMZ uplink (router ether1)
+        try:
+            dn, upb = dmzup_counters()
+            if prev_d and dn >= prev_d[1] and upb >= prev_d[2] and now > prev_d[0]:
+                dt = now - prev_d[0]
+                u = data["dmzup"]
+                u["t"].append(int(now))
+                u["down"].append(round((dn - prev_d[1]) * 8 / dt / 1e6, 2))
+                u["up"].append(round((upb - prev_d[2]) * 8 / dt / 1e6, 2))
+            prev_d = (now, dn, upb)
+            data["errors"].pop("dmzup", None)
+        except Exception as e:
+            prev_d = None
+            data["errors"]["dmzup"] = str(e)[:200]
+            u = data["dmzup"]
+            u["t"].append(int(now)); u["down"].append(None); u["up"].append(None)
+        data["dmzup"]["iface"] = DMZUP_IF
+        trim(data["dmzup"], ["down", "up"], now)
+        # --- DNS
+        if now >= next_dns:
+            next_dns = now + DNS_EVERY
+            merged = {}
+            for key, url, env in TECHNITIUM:
+                try:
+                    for ts, v in dns_minutes(url, os.environ.get(env, "")).items():
+                        merged.setdefault(ts, {})[key] = v
+                    data["errors"].pop("dns_" + key, None)
+                except Exception as e:
+                    data["errors"]["dns_" + key] = str(e)[:200]
+            if merged:
+                ts = sorted(t for t in merged if now - t <= SPAN)
+                data["dns"] = {"t": ts,
+                               "lan": [merged[t].get("lan") for t in ts],
+                               "dmz": [merged[t].get("dmz") for t in ts]}
+        save(data)
+        time.sleep(max(1, WAN_EVERY - (time.time() - now)))
+
+
+if __name__ == "__main__":
+    main()

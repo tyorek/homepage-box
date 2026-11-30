@@ -1,0 +1,196 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Lab graph</title>
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+#g{position:absolute;inset:4px 6px 2px 6px}
+#g.stale{opacity:.5}
+.lg-note{position:absolute;right:8px;bottom:20px;color:#fbbf24;font:11px ui-sans-serif,system-ui,sans-serif}
+.lg{display:flex;flex-direction:column;font:12px/1.35 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#f5f5f5}
+.lg-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:2px 2px 4px}
+.lg-title{color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.04em;margin-right:auto}
+.lg-legend{display:flex;gap:12px;flex-wrap:wrap}
+.lg-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.lg-item i,.lg-tip-r i{display:inline-block;width:12px;height:2px;border-radius:1px}
+.lg-lab{color:#a3a3a3}.lg-item b{font-weight:600;font-variant-numeric:tabular-nums}
+.lg-plot{position:relative;flex:1;min-height:0}
+.lg-plot svg{display:block;position:absolute;inset:0}
+.lg-grid{stroke:#262626;stroke-width:1}
+.lg-ref{stroke:#525252;stroke-width:1;stroke-dasharray:4 3}
+.lg-axis{fill:#8a8a8a;font-size:10px;font-variant-numeric:tabular-nums}
+.lg-muted{fill:#8a8a8a;font-size:12px}
+.lg-hair{stroke:#737373;stroke-width:1}
+.lg-tip{position:absolute;z-index:2;pointer-events:none;background:#0a0a0a;border:1px solid rgba(149,214,0,.35);border-radius:6px;padding:5px 8px;min-width:110px;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.lg-tip-t{color:#a3a3a3;font-size:11px;margin-bottom:2px}
+.lg-tip-r{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.lg-tip-r b{font-weight:600;font-variant-numeric:tabular-nums}.lg-tip-r span{color:#a3a3a3}
+.lg-halo{paint-order:stroke;stroke:#141414;stroke-width:3px;stroke-linejoin:round}
+</style></head><body><div id="g"></div><div class="lg-note" id="note" hidden></div>
+<script>// Lab graph: a small, dependency-free SVG time-series chart with a crosshair tooltip.
+// drawChart(host, cfg, data)
+//   cfg  = {title, unit, fmt(v), series:[{key,label,color,area}], ref:{value,label}|null, spanMin}
+//   data = {t:[epoch seconds], <key>:[numbers|null], ...}
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  // Clean tick step (1, 2, 2.5, 5 x 10^n) giving 3-4 gridlines up to at least v.
+  const niceStep = (v) => {
+    if (!(v > 0)) return 1;
+    const raw = v / 3.5, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= raw) return m * p;
+    return 10 * p;
+  };
+  const hhmm = (s) => { const d = new Date(s * 1000); return d.toTimeString().slice(0, 5); };
+
+  window.drawChart = function (host, cfg, data) {
+    host.innerHTML = "";
+    host.classList.add("lg");
+    const head = document.createElement("div"); head.className = "lg-head"; host.appendChild(head);
+    const title = document.createElement("span"); title.className = "lg-title"; title.textContent = cfg.title; head.appendChild(title);
+    const legend = document.createElement("span"); legend.className = "lg-legend"; head.appendChild(legend);
+    const t = data.t || [];
+    const last = (k) => { const a = data[k] || []; for (let i = a.length - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
+    for (const s of cfg.series) {
+      const item = document.createElement("span"); item.className = "lg-item";
+      const key = document.createElement("i"); key.style.background = s.color; item.appendChild(key);
+      const lab = document.createElement("span"); lab.className = "lg-lab"; lab.textContent = s.label; item.appendChild(lab);
+      const val = document.createElement("b"); const v = last(s.key);
+      val.textContent = v == null ? "-" : cfg.fmt(v) + " " + cfg.unit; item.appendChild(val);
+      legend.appendChild(item);
+    }
+    const plot = document.createElement("div"); plot.className = "lg-plot"; host.appendChild(plot);
+    const tip = document.createElement("div"); tip.className = "lg-tip"; tip.hidden = true; plot.appendChild(tip);
+
+    const W = Math.max(200, plot.clientWidth), H = Math.max(80, plot.clientHeight);
+    const m = { l: 34, r: 8, t: 6, b: 18 };
+    const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img",
+      "aria-label": cfg.title + ": " + cfg.series.map(s => s.label + " " + (last(s.key) == null ? "no data" : cfg.fmt(last(s.key)) + " " + cfg.unit)).join(", ") }, null);
+    plot.insertBefore(svg, tip);
+    if (!t.length) {
+      el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", class: "lg-muted" }, svg).textContent = "Waiting for data";
+      return;
+    }
+    const t1 = t[t.length - 1], t0 = t1 - cfg.spanMin * 60;
+    let ymax = 0;
+    for (const s of cfg.series) for (const v of data[s.key] || []) if (v != null && v > ymax) ymax = v;
+    if (cfg.ref && cfg.ref.value > ymax * 0.6) ymax = Math.max(ymax, cfg.ref.value);
+    const ystep = niceStep(ymax * 1.05);
+    ymax = Math.max(ystep, Math.ceil((ymax * 1.05) / ystep) * ystep);
+    const X = (s) => m.l + (W - m.l - m.r) * (s - t0) / (t1 - t0);
+    const Y = (v) => H - m.b - (H - m.t - m.b) * v / ymax;
+
+    // grid + y ticks (hairline, solid, recessive)
+    for (let v = 0; v <= ymax + 1e-9; v += ystep) {
+      const y = Y(v);
+      el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, class: "lg-grid" }, svg);
+      el("text", { x: m.l - 5, y: y + 3, "text-anchor": "end", class: "lg-axis" }, svg).textContent = cfg.fmt(v, true);
+    }
+    // x ticks every 15 minutes
+    const step = 15 * 60;
+    for (let s = Math.ceil(t0 / step) * step; s <= t1; s += step) {
+      el("text", { x: X(s), y: H - 4, "text-anchor": "middle", class: "lg-axis" }, svg).textContent = hhmm(s);
+    }
+    if (cfg.ref) el("line", { x1: m.l, x2: W - m.r, y1: Y(cfg.ref.value), y2: Y(cfg.ref.value), class: "lg-ref" }, svg);
+    // series: area wash first, then 2px lines on top
+    const paths = cfg.series.map(s => {
+      const a = data[s.key] || [];
+      let d = "", pen = false;
+      t.forEach((ts, i) => {
+        if (ts < t0) return;
+        const v = a[i];
+        if (v == null) { pen = false; return; }
+        d += (pen ? "L" : "M") + X(ts).toFixed(1) + " " + Y(v).toFixed(1);
+        pen = true;
+      });
+      return { s, d };
+    });
+    for (const { s, d } of paths) if (s.area && d) {
+      const segs = d.split("M").filter(Boolean);
+      for (const seg of segs) {
+        const pts = seg.split("L");
+        const x0 = pts[0].split(" ")[0], xN = pts[pts.length - 1].split(" ")[0];
+        el("path", { d: `M${x0} ${Y(0)}L${seg}L${xN} ${Y(0)}Z`, fill: s.color, "fill-opacity": 0.1, stroke: "none" }, svg);
+      }
+    }
+    for (const { s, d } of paths) if (d) el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+
+    if (cfg.ref) el("text", { x: m.l + 4, y: Y(cfg.ref.value) - 4, "text-anchor": "start", class: "lg-axis lg-halo" }, svg).textContent = cfg.ref.label;
+    // crosshair + tooltip: snaps to the nearest sample, lists every series
+    const hair = el("line", { y1: m.t, y2: H - m.b, class: "lg-hair", visibility: "hidden" }, svg);
+    const dots = cfg.series.map(s => el("circle", { r: 4, fill: s.color, stroke: "#141414", "stroke-width": 2, visibility: "hidden" }, svg));
+    const hit = el("rect", { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: "transparent" }, svg);
+    const idxs = t.map((ts, i) => i).filter(i => t[i] >= t0);
+    const show = (px) => {
+      let best = idxs[0], bd = Infinity;
+      for (const i of idxs) { const dd = Math.abs(X(t[i]) - px); if (dd < bd) { bd = dd; best = i; } }
+      const x = X(t[best]);
+      hair.setAttribute("x1", x); hair.setAttribute("x2", x); hair.setAttribute("visibility", "visible");
+      tip.textContent = "";
+      const h = document.createElement("div"); h.className = "lg-tip-t"; h.textContent = hhmm(t[best]); tip.appendChild(h);
+      cfg.series.forEach((s, k) => {
+        const v = (data[s.key] || [])[best];
+        const row = document.createElement("div"); row.className = "lg-tip-r";
+        const key = document.createElement("i"); key.style.background = s.color; row.appendChild(key);
+        const b = document.createElement("b"); b.textContent = v == null ? "-" : cfg.fmt(v) + " " + cfg.unit; row.appendChild(b);
+        const l = document.createElement("span"); l.textContent = s.label; row.appendChild(l);
+        tip.appendChild(row);
+        if (v == null) dots[k].setAttribute("visibility", "hidden");
+        else { dots[k].setAttribute("cx", x); dots[k].setAttribute("cy", Y(v)); dots[k].setAttribute("visibility", "visible"); }
+      });
+      tip.hidden = false;
+      const tw = tip.offsetWidth;
+      tip.style.left = (x + 12 + tw > W ? x - 12 - tw : x + 12) + "px";
+      tip.style.top = m.t + "px";
+    };
+    const hide = () => { hair.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); tip.hidden = true; };
+    hit.addEventListener("pointermove", (e) => show(e.offsetX));
+    hit.addEventListener("pointerleave", hide);
+  };
+})();
+</script>
+<script>
+// graphs.html?g=wan | ?g=dns  -- reads graphs.json written by lab-graphs on the Homepage container.
+const gq = new URLSearchParams(location.search).get("g");
+const which = ["dns", "handoff", "dmzup"].includes(gq) ? gq : "wan";   // ?g=dmzup added 2026-11-02   // ?g=handoff added 2026-11-02
+const mbps = (v, axis) => axis ? String(Math.round(v)) : (v < 10 ? v.toFixed(1) : String(Math.round(v)));
+const cnt = (v) => v >= 1000 ? (v / 1000).toFixed(1).replace(/\.0$/, "") + "K" : String(Math.round(v));
+const CFG = {
+  wan: { title: "Mbps", unit: "Mbps", fmt: mbps, spanMin: 60, ref: { value: 38, label: "upload cap 38 (OPNsense)" },
+         series: [{ key: "down", label: "Down", color: "#6fa300", area: true }, { key: "up", label: "Up", color: "#9466ea" }] },
+  handoff: { title: "Mbps", unit: "Mbps", fmt: mbps, spanMin: 60, ref: { value: 35, label: "upload cap 35 (CAKE)" },
+         series: [{ key: "down", label: "Down", color: "#6fa300", area: true }, { key: "up", label: "Up", color: "#9466ea" }] },
+  dmzup: { title: "Mbps", unit: "Mbps", fmt: mbps, spanMin: 60, ref: null,
+         series: [{ key: "down", label: "Down", color: "#6fa300", area: true }, { key: "up", label: "Up", color: "#9466ea" }] },
+  dns: { title: "queries / min", unit: "/min", fmt: cnt, spanMin: 60, ref: null,
+         series: [{ key: "lan", label: "LAN", color: "#6fa300", area: true }, { key: "dmz", label: "DMZ", color: "#9466ea" }] },
+}[which];
+const host = document.getElementById("g"), note = document.getElementById("note");
+let last = null;
+function draw() { if (last) drawChart(host, CFG, last); }
+async function load() {
+  try {
+    const r = await fetch("graphs.json", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    last = d[which];
+    const errs = Object.entries(d.errors || {}).filter(([k]) => k.startsWith(which));
+    const age = (Date.now() - Date.parse(d.updated)) / 1000;
+    const stale = !(age < 90);
+    host.classList.toggle("stale", stale);
+    note.textContent = stale ? "collector stopped" : errs.length ? "source error: " + errs.map(([k]) => k).join(", ") : "";
+    note.hidden = !note.textContent;
+    draw();
+  } catch (e) {
+    host.classList.add("stale");
+    note.textContent = "can't load graphs.json"; note.hidden = false;
+    if (!last) drawChart(host, CFG, { t: [] });
+  }
+}
+load();
+setInterval(load, which === "dns" ? 60000 : 10000);
+new ResizeObserver(draw).observe(host);
+</script></body></html>

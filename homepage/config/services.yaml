@@ -1,0 +1,219 @@
+- Monitoring:
+    - Uptime Kuma:
+        href: http://192.168.99.7:3001
+        description: Agent heartbeats
+        widget:
+          type: uptimekuma
+          url: http://192.168.99.7:3001
+          slug: lab
+    - WAN traffic:
+        description: OPNsense WAN port (modem side), last 60 min
+        widget:
+          type: iframe
+          name: graphwan
+          src: https://digest.example.com/graphs.html?g=wan
+    - Public handoff:
+        description: Router <-> OPNsense 172.16.255.0/30 (VLAN 100), last 60 min
+        widget:
+          type: iframe
+          name: graphhandoff
+          src: https://digest.example.com/graphs.html?g=handoff
+- Infrastructure:
+    - Proxmox:
+        href: https://192.168.99.2:8006
+        description: pve
+        widget:
+          type: proxmox
+          url: https://192.168.99.2:8006
+          username: '{{HOMEPAGE_VAR_PROXMOX_TOKEN_ID}}'
+          password: '{{HOMEPAGE_VAR_PROXMOX_TOKEN_SECRET}}'
+          node: pve
+    - DNS queries:
+        description: Technitium LAN vs DMZ, last 60 min
+        widget:
+          type: iframe
+          name: graphdns
+          src: https://digest.example.com/graphs.html?g=dns
+    - DMZ uplink:
+        description: Router ether1 (trunk to OPNsense, VLAN 10 + 100), last 60 min
+        widget:
+          type: iframe
+          name: graphdmzup
+          src: https://digest.example.com/graphs.html?g=dmzup
+- DNS:
+    - LAN:
+        - primenodetls:
+            href: http://192.168.15.9:5380
+            description: Technitium (LAN)
+            widget:
+              type: technitium
+              url: http://192.168.15.9:5380
+              key: '{{HOMEPAGE_VAR_TECHNITIUM_PRIMENODE_KEY}}'
+              range: LastDay
+              fields:
+                - totalQueries
+                - totalBlocked
+                - totalServerFailure
+                - totalClients
+        - secnodetls:
+            description: Unbound, DoT 853, 192.168.15.10
+            widget:
+              type: customapi
+              url: http://127.0.0.1:8090/dns.json
+              refreshInterval: 30000
+              mappings:
+                - field: nodes.secnodetls.status
+                  label: Status
+                - field: nodes.secnodetls.time
+                  label: Response
+                - field: nodes.secnodetls.uptime_24h
+                  label: 24h
+        - tertnodetls:
+            description: Unbound, DoT 853, 192.168.15.11
+            widget:
+              type: customapi
+              url: http://127.0.0.1:8090/dns.json
+              refreshInterval: 30000
+              mappings:
+                - field: nodes.tertnodetls.status
+                  label: Status
+                - field: nodes.tertnodetls.time
+                  label: Response
+                - field: nodes.tertnodetls.uptime_24h
+                  label: 24h
+    - DMZ:
+        - buauth:
+            href: http://10.20.0.9:5380
+            description: Technitium (DMZ)
+            widget:
+              type: technitium
+              url: http://10.20.0.9:5380
+              key: '{{HOMEPAGE_VAR_TECHNITIUM_BUAUTH_KEY}}'
+              range: LastDay
+              fields:
+                - totalQueries
+                - totalBlocked
+                - totalServerFailure
+                - totalClients
+        - bunode1:
+            description: Unbound, DNS 53, 10.20.0.13
+            widget:
+              type: customapi
+              url: http://127.0.0.1:8090/dns.json
+              refreshInterval: 30000
+              mappings:
+                - field: nodes.bunode1.status
+                  label: Status
+                - field: nodes.bunode1.time
+                  label: Response
+                - field: nodes.bunode1.uptime_24h
+                  label: 24h
+        - bunode2:
+            description: Unbound, DNS 53, 10.20.0.14
+            widget:
+              type: customapi
+              url: http://127.0.0.1:8090/dns.json
+              refreshInterval: 30000
+              mappings:
+                - field: nodes.bunode2.status
+                  label: Status
+                - field: nodes.bunode2.time
+                  label: Response
+                - field: nodes.bunode2.uptime_24h
+                  label: 24h
+- Network:
+    - Router:
+        description: RTR-HOMELAB-CN-1
+        widget:
+          type: mikrotik
+          url: https://192.168.99.1:8443
+          username: homepage
+          password: '{{HOMEPAGE_VAR_MIKROTIK_PASSWORD}}'
+    - AG01:
+        description: CRS305 switch
+        widget:
+          type: mikrotik
+          url: https://192.168.99.4:8443
+          username: homepage
+          password: '{{HOMEPAGE_VAR_AG01_PASSWORD}}'
+          fields:
+            - uptime
+            - cpuLoad
+            - memoryUsed
+    - AG02:
+        description: CRS305 switch
+        widget:
+          type: mikrotik
+          url: https://192.168.99.5:8443
+          username: homepage
+          password: '{{HOMEPAGE_VAR_AG02_PASSWORD}}'
+          fields:
+            - uptime
+            - cpuLoad
+            - memoryUsed
+    - AG03:
+        description: hEX
+        widget:
+          type: mikrotik
+          url: https://192.168.99.6:8443
+          username: homepage
+          password: '{{HOMEPAGE_VAR_AG03_PASSWORD}}'
+          fields:
+            - uptime
+            - cpuLoad
+            - memoryUsed
+    - Edge firewall:
+        description: OPNsense fw-edge (transit 172.16.255.1)
+        href: https://172.16.255.1
+        siteMonitor: https://172.16.255.1
+- Agents:
+    - Latest digest:
+        href: https://digest.example.com/
+        description: daily-digest agent, 06:30
+        widget:
+          type: iframe
+          name: dailydigest
+          src: https://digest.example.com/
+          classes: h-96
+    - News digest:
+        href: https://digest.example.com/news.html
+        description: osint-digest agent, 04:30
+        widget:
+          type: iframe
+          name: newsdigest
+          src: https://digest.example.com/news.html
+          classes: h-96
+    - Attack stories:
+        href: https://digest.example.com/attack.html
+        description: attack-stories agent, hourly at :17 (timeline, stories, ATT&CK coverage)
+        widget:
+          type: iframe
+          name: attackstories
+          src: https://digest.example.com/attack.html?embed=1
+          classes: h-80
+- Storage:
+    - pibox:
+        href: http://192.168.5.5:8080/
+        description: OMV, 192.168.5.5
+        siteMonitor: http://192.168.5.5:8080/
+        widget:
+          type: customapi
+          url: http://192.168.5.5:8080/nas-health.json
+          refreshInterval: 60000
+          mappings:
+            - field: domain
+              label: Domain
+            - field: services
+              label: Services
+            - field: smart
+              label: SMART
+            - field: disk
+              label: Disk
+- Supervisor:
+    - Lab agents:
+        description: Ask the lab agents
+        widget:
+          type: iframe
+          name: supervisor
+          src: https://sup.example.com/
+          classes: h-96

@@ -1,0 +1,6 @@
+# viewer page name	target (data the agents and collectors publish; never in git)
+attack.json	/srv/digest/incoming/attack.json
+digest.md	/srv/digest/incoming/digest.md
+news.md	/srv/digest/incoming/news.md
+dns.json	/var/lib/dns-probe/dns.json
+graphs.json	/var/lib/lab-graphs/graphs.json

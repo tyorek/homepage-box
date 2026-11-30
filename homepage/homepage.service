@@ -1,0 +1,17 @@
+[Unit]
+Description=Homepage dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=homepage
+WorkingDirectory=/opt/homepage/app
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOMEPAGE_ALLOWED_HOSTS=192.168.99.8:3000,home.example.com
+EnvironmentFile=/etc/homepage/secrets.env
+ExecStart=/usr/bin/env pnpm start
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

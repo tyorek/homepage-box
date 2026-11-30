@@ -1,0 +1,12 @@
+[Unit]
+Description=Probe the Unbound resolvers for Homepage and the agents
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=dnsprobe
+Group=dnsprobe
+StateDirectory=dns-probe
+StateDirectoryMode=0755
+ExecStart=/usr/local/sbin/dns-probe
+NoNewPrivileges=yes

@@ -1,0 +1,21 @@
+providers:
+  openweathermap: openweathermapapikey
+  weatherapi: weatherapiapikey
+layout:
+  Monitoring: null
+  Infrastructure: null
+  Network: null
+  DNS:
+    style: row
+    columns: 2
+  Storage:
+    style: row
+    columns: 1
+  Agents:
+    style: row
+    columns: 2
+  Supervisor:
+    style: row
+    columns: 1
+theme: dark
+color: neutral

@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily digest viewer (static, read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nobody
+Group=nogroup
+ExecStart=/usr/bin/python3 -m http.server 8090 --bind 0.0.0.0 --directory /srv/digest/www
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

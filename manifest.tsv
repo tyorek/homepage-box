@@ -1,0 +1,21 @@
+# repo path	install path	mode	owner:group	restart after change
+lab-graphs/lab-graphs	/usr/local/sbin/lab-graphs	755	root:root	lab-graphs.service
+lab-graphs/lab-graphs.service	/etc/systemd/system/lab-graphs.service	644	root:root	lab-graphs.service
+dns-probe/dns-probe	/usr/local/sbin/dns-probe	755	root:root	-
+dns-probe/dns-probe.service	/etc/systemd/system/dns-probe.service	644	root:root	-
+dns-probe/dns-probe.timer	/etc/systemd/system/dns-probe.timer	644	root:root	dns-probe.timer
+viewer/www/index.html	/srv/digest/www/index.html	644	root:root	-
+viewer/www/graphs.html	/srv/digest/www/graphs.html	644	root:root	-
+viewer/www/attack.html	/srv/digest/www/attack.html	644	root:root	-
+viewer/www/news.html	/srv/digest/www/news.html	644	root:root	-
+viewer/digest-viewer.service	/etc/systemd/system/digest-viewer.service	644	root:root	digest-viewer.service
+homepage/config/services.yaml	/opt/homepage/app/config/services.yaml	644	root:root	homepage.service
+homepage/config/settings.yaml	/opt/homepage/app/config/settings.yaml	644	root:root	homepage.service
+homepage/config/widgets.yaml	/opt/homepage/app/config/widgets.yaml	644	homepage:homepage	homepage.service
+homepage/config/bookmarks.yaml	/opt/homepage/app/config/bookmarks.yaml	644	homepage:homepage	homepage.service
+homepage/config/proxmox.yaml	/opt/homepage/app/config/proxmox.yaml	644	homepage:homepage	homepage.service
+homepage/config/docker.yaml	/opt/homepage/app/config/docker.yaml	644	homepage:homepage	homepage.service
+homepage/config/kubernetes.yaml	/opt/homepage/app/config/kubernetes.yaml	644	homepage:homepage	homepage.service
+homepage/config/custom.css	/opt/homepage/app/config/custom.css	644	homepage:homepage	homepage.service
+homepage/config/custom.js	/opt/homepage/app/config/custom.js	644	homepage:homepage	homepage.service
+homepage/homepage.service	/etc/systemd/system/homepage.service	644	root:root	homepage.service

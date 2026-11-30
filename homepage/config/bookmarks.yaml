@@ -1,0 +1,23 @@
+- Security:
+    - Wazuh:
+        - abbr: WZ
+          href: https://node.example.com
+    - Uptime Kuma:
+        - abbr: UK
+          href: http://192.168.99.7:3001/
+
+- Consoles:
+    - Proxmox:
+        - abbr: PX
+          href: https://pve.home.arpa
+    - primenodetls:
+        - abbr: PN
+          href: https://primenodetls.home.arpa
+    - buauth:
+        - abbr: BA
+          href: https://bauth.home.arpa
+
+- Apps:
+    - Nextcloud:
+        - abbr: NC
+          href: https://nextcloud.example.com
