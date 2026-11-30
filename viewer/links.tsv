@@ -4,3 +4,4 @@ digest.md	/srv/digest/incoming/digest.md
 news.md	/srv/digest/incoming/news.md
 dns.json	/var/lib/dns-probe/dns.json
 graphs.json	/var/lib/lab-graphs/graphs.json
+kuma.json	/var/lib/kuma-board/kuma.json

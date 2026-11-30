@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""kuma-board: publish Uptime Kuma's live monitor state for the Homepage "Uptime Kuma" tile.
+
+Runs every 30 s from kuma-board.timer on the Homepage container (192.168.99.8) as user kumaboard.
+Reads Kuma's public status-page API (no credentials) for the status page in KUMA_SLUG and writes
+/var/lib/kuma-board/kuma.json, which digest-viewer serves to viewer/www/kuma.html. Every monitor on that
+status page shows up by itself, so the tile follows Kuma instead of a hand-kept list: to show a new
+monitor, add it to the status page in Kuma.
+"""
+import json, os, sys, time, urllib.request
+
+KUMA = os.environ.get("KUMA_URL", "http://192.168.99.7:3001").rstrip("/")
+SLUG = os.environ.get("KUMA_SLUG", "lab")
+STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/kuma-board")
+OUT = os.path.join(STATE, "kuma.json")
+BEATS = 40                       # newest heartbeats per monitor for the bar
+STATUS = {0: "down", 1: "up", 2: "pending", 3: "maintenance"}
+
+
+def get(path):
+    with urllib.request.urlopen(f"{KUMA}{path}", timeout=8) as r:
+        return json.load(r)
+
+
+def build(page, hb):
+    beats, uptime = hb.get("heartbeatList", {}), hb.get("uptimeList", {})
+    groups, counts = [], {"up": 0, "down": 0, "pending": 0, "maintenance": 0, "unknown": 0}
+    for g in page.get("publicGroupList", []):
+        mons = []
+        for m in g.get("monitorList", []):
+            hist = beats.get(str(m["id"]), [])[-BEATS:]
+            last = hist[-1] if hist else {}
+            state = STATUS.get(last.get("status"), "unknown")
+            counts[state] += 1
+            u = uptime.get(f"{m['id']}_24")
+            mons.append({"id": m["id"], "name": m["name"], "type": m.get("type", ""), "status": state,
+                         "last": last.get("time"), "ping": last.get("ping"),
+                         "uptime_24h": round(u * 100, 2) if isinstance(u, (int, float)) else None,
+                         "beats": [STATUS.get(b.get("status"), "?")[0] for b in hist]})
+        groups.append({"name": g.get("name", ""), "monitors": mons})
+    total = sum(counts.values())
+    ups = [m["uptime_24h"] for g in groups for m in g["monitors"] if m["uptime_24h"] is not None]
+    return {"updated": int(time.time()), "slug": SLUG, "title": page.get("config", {}).get("title", SLUG),
+            "total": total, "counts": counts, "uptime_24h": round(sum(ups) / len(ups), 2) if ups else None,
+            "maintenance": bool(page.get("maintenanceList")), "groups": groups}
+
+
+def main():
+    try:
+        data = build(get(f"/api/status-page/{SLUG}"), get(f"/api/status-page/heartbeat/{SLUG}"))
+    except Exception as e:  # keep the last good file; the page shows it as stale
+        print(f"kuma-board: {e}", file=sys.stderr)
+        return 1
+    tmp = OUT + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+    os.replace(tmp, OUT)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

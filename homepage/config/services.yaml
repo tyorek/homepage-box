@@ -1,11 +1,12 @@
 - Monitoring:
     - Uptime Kuma:
-        href: http://192.168.99.7:3001
-        description: Agent heartbeats
+        href: http://192.168.99.7:3001/status/lab
+        description: Live, every monitor on the "lab" status page
         widget:
-          type: uptimekuma
-          url: http://192.168.99.7:3001
-          slug: lab
+          type: iframe
+          name: kumaboard
+          src: https://digest.example.com/kuma.html
+          classes: h-96
     - WAN traffic:
         description: OPNsense WAN port (modem side), last 60 min
         widget:

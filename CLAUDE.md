@@ -1,9 +1,7 @@
-# Rules for working on the Homepage container (CT 111)
+# Homepage container (CT 111)
 
-- This repo is the source of truth for the files in `manifest.tsv`. Change them here, commit, run
-  `bash tests/run.sh`, build with `deploy/build.sh`, install with `deploy/install.sh` (dry run first).
-- No patch scripts, no editing files on the container by hand, no `.pre-*` backups; git is the history.
-  If the container drifted, pull a snapshot into a commit before changing anything.
-- Every new file goes into `manifest.tsv` (the tests fail on a tracked file that isn't listed).
-- Credentials stay in `/etc/homepage/secrets.env`; config uses `{{HOMEPAGE_VAR_...}}` (the tests fail on a literal one).
-- Record design decisions as ADRs in the workspace's `ADRs/Scripts - Homepage Box/` folder.
+Rules (ADRs in the workspace's `ADRs/Scripts - Homepage Box/homepage-box-platform/`):
+- This repo is the source of truth for `manifest.tsv`: change, commit, `bash tests/run.sh`, `deploy/build.sh`, `deploy/install.sh` dry run first (0001)
+- Every new installed file goes in `manifest.tsv` (0001)
+- Credentials only in `/etc/homepage/secrets.env`, referenced as `{{HOMEPAGE_VAR_...}}` (0002)
+- The installer keeps three backups and lists stray files; `--apply --prune-strays` removes them (0003)

@@ -10,6 +10,7 @@ The installed revision is recorded in `/etc/homepage-box-DEPLOYED` on the contai
 |---|---|---|
 | lab-graphs | `lab-graphs/lab-graphs` (collector), `lab-graphs.service` | `labgraphs`, long-running, writes `/var/lib/lab-graphs/graphs.json` |
 | dns-probe | `dns-probe/dns-probe`, `.service`, `.timer` | `dnsprobe`, every minute, writes `/var/lib/dns-probe/dns.json` |
+| kuma-board | `kuma-board/kuma-board`, `.service`, `.timer` | `kumaboard`, every 30 s, reads Kuma's public status-page API for "lab" and writes `/var/lib/kuma-board/kuma.json` for `viewer/www/kuma.html` (the Homepage Uptime Kuma tile) |
 | viewer | `viewer/www/*.html`, `digest-viewer.service`, `viewer/links.tsv` | `nobody`, static server on :8090 |
 | Homepage | `homepage/config/*`, `homepage.service` | `homepage`, port 3000 |
 
@@ -20,7 +21,9 @@ and the data the agents publish into `/srv/digest/incoming/` (linked from the vi
 
 Edit here, commit, `bash tests/run.sh`, `deploy/build.sh`, then on CT 111 run `deploy/install.sh <tgz>`
 (dry run) and `deploy/install.sh <tgz> --apply`. It backs up every file it replaces and prints the
-rollback. No patch scripts and no `.pre-*` copies on the box: the history is git.
+rollback, keeping the newest three backups. The dry run lists stray files (viewer files nothing installs,
+leftover scripts and copies in /root); `--apply --prune-strays` removes them. No patch scripts and no
+`.pre-*` copies on the box: the history is git.
 
 Package dependencies (installed once when the container was built): `knot-dnsutils`, `python3-yaml`,
 `rsync`, `openssh-server`, Node.js with pnpm for Homepage.

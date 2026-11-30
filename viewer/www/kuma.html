@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Uptime Kuma, live</title>
+<script>if (window.self !== window.top) document.documentElement.classList.add("framed");</script>
+<style>
+html,body{margin:0;background:#000;color:#f5f5f5;font:12px/1.35 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html{scrollbar-color:rgba(149,214,0,.45) #141414;scrollbar-width:thin}
+#w{padding:2px 4px}
+html.framed,html.framed body{background:transparent}
+html:not(.framed) #w{max-width:520px;margin:16px auto;padding:12px;background:#0a0a0a;border:1px solid rgba(149,214,0,.14);border-radius:12px}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}
+.blk{background:#141414;border-radius:6px;padding:5px 4px;text-align:center}
+.blk b{display:block;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.blk span{color:#95d600;font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+.blk.bad b{color:#f87171}
+.grp{color:#a3a3a3;font-size:10px;text-transform:uppercase;letter-spacing:.04em;margin:6px 2px 2px}
+.row{display:grid;grid-template-columns:10px minmax(0,1fr) auto 52px;align-items:center;gap:6px;padding:2px}
+.dot{width:8px;height:8px;border-radius:50%}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{display:flex;gap:1px;height:12px}
+.bar i{width:3px;border-radius:1px;background:#262626}
+.up,.bar i.up{background:#95d600}.down,.bar i.down{background:#f87171}.pending,.bar i.pending{background:#fbbf24}.maintenance,.bar i.maintenance{background:#60a5fa}.unknown,.bar i.unknown{background:#525252}
+.u{color:#a3a3a3;text-align:right;font-variant-numeric:tabular-nums}
+.foot{color:#737373;font-size:10px;margin:6px 2px 0}.stale{color:#fbbf24}
+</style></head><body><div id="w">loading...</div>
+<script>
+// Live view of the Kuma status page, from kuma.json (kuma-board on this container, every 30 s).
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const B = { u: "up", d: "down", p: "pending", m: "maintenance" };
+function ago(s) { const d = Math.max(0, Math.round(Date.now() / 1000 - s)); return d < 90 ? d + " s ago" : Math.round(d / 60) + " min ago"; }
+function draw(d) {
+  const c = d.counts, bad = c.down > 0;
+  let h = `<div class="sum"><div class="blk"><b>${c.up}/${d.total}</b><span>up</span></div>` +
+          `<div class="blk${bad ? " bad" : ""}"><b>${c.down}</b><span>down</span></div>` +
+          `<div class="blk"><b>${d.uptime_24h == null ? "-" : d.uptime_24h.toFixed(d.uptime_24h >= 99.95 ? 0 : 2) + "%"}</b><span>uptime 24h</span></div></div>`;
+  const order = { down: 0, pending: 1, unknown: 2, maintenance: 3, up: 4 };
+  for (const g of d.groups) {
+    h += `<div class="grp">${esc(g.name)}</div>`;
+    for (const m of [...g.monitors].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name))) {
+      const bars = m.beats.slice(-24).map(x => `<i class="${B[x] || "unknown"}"></i>`).join("");
+      h += `<div class="row" title="${esc(m.name)}: ${esc(m.status)}${m.last ? ", last beat " + esc(m.last) : ""}${m.ping != null ? ", " + m.ping + " ms" : ""}">` +
+           `<span class="dot ${m.status}"></span><span class="nm">${esc(m.name)}</span><span class="bar">${bars}</span>` +
+           `<span class="u">${m.uptime_24h == null ? "" : m.uptime_24h.toFixed(1) + "%"}</span></div>`;
+    }
+  }
+  const stale = Date.now() / 1000 - d.updated > 120;
+  h += `<div class="foot${stale ? " stale" : ""}">${stale ? "stale: " : ""}status page "${esc(d.slug)}", updated ${ago(d.updated)}</div>`;
+  document.getElementById("w").innerHTML = h;
+}
+async function tick() {
+  try { const r = await fetch("kuma.json", { cache: "no-store" }); if (r.ok) draw(await r.json()); }
+  catch (e) { document.getElementById("w").insertAdjacentHTML("beforeend", '<div class="foot stale">kuma.json unreachable</div>'); }
+}
+tick(); setInterval(tick, 30000);
+</script></body></html>

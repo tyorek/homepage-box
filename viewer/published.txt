@@ -1,0 +1,6 @@
+# Data files placed in /srv/digest/www by something other than this repo's installer. The installer never
+# installs or removes them, and doesn't report them as strays. One name per line.
+# attack_layer.py on the Wazuh manager (CT 100) writes these; they are copied here by hand.
+attack-coverage.json
+attack-layer.json
+attack-techniques.json

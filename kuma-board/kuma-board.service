@@ -1,0 +1,12 @@
+[Unit]
+Description=Publish Uptime Kuma's live monitor state for Homepage
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=kumaboard
+Group=kumaboard
+StateDirectory=kuma-board
+StateDirectoryMode=0755
+ExecStart=/usr/local/sbin/kuma-board
+NoNewPrivileges=yes
