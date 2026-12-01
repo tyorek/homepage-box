@@ -69,6 +69,8 @@
                   label: Response
                 - field: nodes.secnodetls.uptime_24h
                   label: 24h
+                - field: nodes.secnodetls.cert
+                  label: Cert
         - tertnodetls:
             description: Unbound, DoT 853, 192.168.15.11
             widget:
@@ -82,6 +84,8 @@
                   label: Response
                 - field: nodes.tertnodetls.uptime_24h
                   label: 24h
+                - field: nodes.tertnodetls.cert
+                  label: Cert
     - DMZ:
         - buauth:
             href: http://10.20.0.9:5380

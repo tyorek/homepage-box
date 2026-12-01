@@ -8,8 +8,14 @@ and keeps 24 hours of results in /var/lib/dns-probe/history.json for the uptime 
 A probe only counts as OK when the resolver returns NOERROR with at least one answer, so a resolver
 that is up but failing upstream (SERVFAIL) shows as down. DoT nodes are checked with full certificate
 and hostname validation. Edit NODES below if an address changes.
+
+DoT nodes also report the certificate they actually serve: `cert_expires`, `cert_days` and `cert` (for
+the Homepage tile). If KUMA_PUSH_CERT_<NODE> is set (from /etc/homepage/secrets.env), the node's Kuma
+push monitor gets up while more than CERT_WARN_DAYS remain and down otherwise, at most once an hour
+unless the state changes. Checking the served certificate, not the file on the node, also catches a
+renewal that Unbound never loaded.
 """
-import json, os, re, subprocess, time
+import json, os, re, socket, ssl, subprocess, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 NODES = [
@@ -25,6 +31,53 @@ STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/dns-probe")
 OUT = os.path.join(STATE, "dns.json")
 HIST = os.path.join(STATE, "history.json")
 KEEP = 24 * 3600
+CERT_WARN_DAYS = 14
+PUSH_EVERY = 3600
+PUSHED = os.path.join(STATE, "cert-push.json")
+
+
+def served_cert(ip, host):
+    """(notAfter epoch, error) of the certificate the DoT listener presents, verified against the system CAs."""
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((ip, 853), timeout=TIMEOUT) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host) as tls:
+                return ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"]), ""
+    except (OSError, ssl.SSLError, KeyError, ValueError) as e:
+        return None, str(e)[:160]
+
+
+def cert_state(days):
+    """Kuma status and message for a certificate with `days` left (None = couldn't read it)."""
+    if days is None:
+        return "down", "DoT certificate could not be read"
+    return ("up" if days > CERT_WARN_DAYS else "down"), f"DoT certificate: {days} days left"
+
+
+def push_certs(results, now):
+    try:
+        last = json.load(open(PUSHED))
+    except Exception:
+        last = {}
+    for name, r in results.items():
+        if r.get("transport") != "DoT 853":
+            continue
+        url = os.environ.get(f"KUMA_PUSH_CERT_{name.upper()}", "").split("?")[0].strip()
+        if not url:
+            continue
+        status, msg = cert_state(r.get("cert_days"))
+        prev = last.get(name, [0, ""])
+        if now - prev[0] < PUSH_EVERY and prev[1] == status:
+            continue
+        try:
+            urllib.request.urlopen(url + "?" + urllib.parse.urlencode({"status": status, "msg": msg}), timeout=8).read()
+            last[name] = [round(now), status]
+        except Exception:
+            pass
+    tmp = PUSHED + ".new"
+    with open(tmp, "w") as f:
+        json.dump(last, f)
+    os.replace(tmp, PUSHED)
 
 
 def probe(node):
@@ -61,6 +114,14 @@ def probe(node):
             err = [l.strip(";; ").strip() for l in out.splitlines() if "WARNING" in l or "error" in l.lower()]
             res["error"] = (err[0] if err else "no response")[:160]
     res["time"] = f'{res["ms"]} ms' if res["status"] == "OK" else "-"
+    if mode == "dot":
+        exp, err = served_cert(ip, host)
+        if exp:
+            res["cert_expires"] = time.strftime("%Y-%m-%d", time.gmtime(exp))
+            res["cert_days"] = int((exp - time.time()) // 86400)
+            res["cert"] = f'{res["cert_days"]} d'
+        else:
+            res["cert_days"], res["cert"], res["cert_error"] = None, "?", err
     return name, res
 
 
@@ -90,6 +151,7 @@ def main():
         "summary": f"{up}/{len(results)} OK",
         "nodes": results,
     }
+    push_certs(results, now)
     for path, obj in ((HIST, hist), (OUT, data)):
         tmp = path + ".new"
         with open(tmp, "w") as f:

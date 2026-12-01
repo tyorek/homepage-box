@@ -61,6 +61,27 @@ for f in viewer/www/*.html; do
     else ok "$f has a dark background outside an iframe"; fi
 done
 
+echo "== dns-probe certificate check"
+out=$(python3 - dns-probe/dns-probe <<'PY'
+import http.server, importlib.machinery, importlib.util, json, os, sys, tempfile, threading
+st = tempfile.mkdtemp(); os.environ["STATE_DIRECTORY"] = st
+spec = importlib.util.spec_from_loader("dp", importlib.machinery.SourceFileLoader("dp", sys.argv[1]))
+dp = importlib.util.module_from_spec(spec); spec.loader.exec_module(dp)
+got = []
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): got.append(self.path); self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+os.environ["KUMA_PUSH_CERT_SECNODETLS"] = f"http://127.0.0.1:{srv.server_port}/api/push/x?status=up&msg=OK"
+r = {"secnodetls": {"transport": "DoT 853", "cert_days": 89}, "bunode1": {"transport": "DNS 53"}}
+dp.push_certs(r, 1000); dp.push_certs(r, 1500)          # second run inside the hour, same state: no push
+r["secnodetls"]["cert_days"] = 10; dp.push_certs(r, 1600)  # state change: pushes at once
+print(json.dumps([dp.cert_state(15)[0], dp.cert_state(14)[0], dp.cert_state(None)[0], len(got),
+                  "status=up" in got[0], "status=down" in got[1], "10+days" in got[1]]))
+PY
+)
+[ "$out" = '["up", "down", "down", 2, true, true, true]' ] && ok "cert check: down at 14 days or unreadable, pushes hourly or on change, only DoT nodes" || bad "cert check: $out"
+
 echo "== kuma-board"
 out=$(python3 - kuma-board/kuma-board <<'PY'
 import importlib.machinery, importlib.util, json, sys

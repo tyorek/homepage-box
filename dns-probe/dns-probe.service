@@ -8,5 +8,6 @@ User=dnsprobe
 Group=dnsprobe
 StateDirectory=dns-probe
 StateDirectoryMode=0755
+EnvironmentFile=-/etc/homepage/secrets.env
 ExecStart=/usr/local/sbin/dns-probe
 NoNewPrivileges=yes
