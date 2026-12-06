@@ -19,7 +19,7 @@ for f in $(git ls-files 2>/dev/null | grep -vE '^(tests|deploy)/|^manifest.tsv$|
 done
 
 echo "== programs"
-for f in lab-graphs/lab-graphs dns-probe/dns-probe kuma-board/kuma-board; do
+for f in lab-graphs/lab-graphs dns-probe/dns-probe kuma-board/kuma-board hcms-board/hcms-board; do
     python3 -c "import sys; compile(open(sys.argv[1]).read(), sys.argv[1], 'exec')" "$f" && ok "$f compiles" || bad "$f does not compile"
 done
 
@@ -97,6 +97,47 @@ print(json.dumps([d["total"], d["counts"]["up"], d["counts"]["down"], d["counts"
 PY
 )
 [ "$out" = '[3, 1, 1, 1, 75.0, ["u", "d"]]' ] && ok "kuma-board counts every status-page monitor, its state and uptime" || bad "kuma-board build: $out"
+
+echo "== hcms-board"
+out=$(python3 - hcms-board/hcms-board <<'PY'
+import http.server, importlib.machinery, importlib.util, json, os, sys, tempfile, threading
+st = tempfile.mkdtemp(); os.environ["STATE_DIRECTORY"] = st; os.environ["HOMEPAGE_VAR_HCMS_VIEWER_PASSWORD"] = "pw"
+seen = {"login": 0, "methods": set()}
+class H(http.server.BaseHTTPRequestHandler):
+    def reply(self, code, obj):
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(json.dumps(obj).encode())
+    def do_POST(self):
+        seen["methods"].add("POST " + self.path); n = int(self.headers["Content-Length"])
+        b = json.loads(self.rfile.read(n)); seen["login"] += 1
+        if b != {"username": "homepage", "password": "pw"}: return self.reply(401, {})
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Set-Cookie", "hcms_session=t%d; HttpOnly; Path=/; SameSite=lax" % seen["login"]); self.end_headers()
+        self.wfile.write(json.dumps({"user": {"username": "homepage", "role": "viewer"}}).encode())
+    def do_GET(self):
+        seen["methods"].add("GET " + self.path)
+        if self.headers.get("Authorization") != "Bearer t%d" % seen["login"]: return self.reply(401, {})
+        if self.path == "/api/dashboard": return self.reply(200, {"devices": 3, "compliance": {"compliant": 1, "drift": 1, "findings": 0, "unknown": 0, "error": 0, "baseline pending approval": 1}, "running_jobs": 0})
+        self.reply(200, [{"name": "rtr", "last_backup_at": "2026-12-06T04:00:00Z", "last_backup_status": "ok"},
+                         {"name": "dc01", "last_backup_at": "2026-12-06T04:10:00Z", "last_backup_status": "failed"}])
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+os.environ["HCMS_URL"] = f"http://127.0.0.1:{srv.server_port}"
+spec = importlib.util.spec_from_loader("hb", importlib.machinery.SourceFileLoader("hb", sys.argv[1]))
+hb = importlib.util.module_from_spec(spec); spec.loader.exec_module(hb)
+r1 = hb.main(); d = json.load(open(os.path.join(st, "hcms.json")))
+open(os.path.join(st, "token"), "w").write("expired"); r2 = hb.main()
+text = open(os.path.join(st, "hcms.json")).read()
+st2 = tempfile.mkdtemp(); hb.OUT = os.path.join(st2, "hcms.json"); hb.TOKEN = os.path.join(st2, "token"); hb.PASSWORD = ""
+hb.PASSWORD = "wrong"; hb.HOLD = os.path.join(st2, "login-hold"); n0 = seen["login"]
+hb.main(); hb.main(); assert seen["login"] == n0 + 1 and "paused" in json.load(open(hb.OUT))["status"], (seen["login"], n0)
+os.remove(hb.HOLD); hb.PASSWORD = ""
+r3 = hb.main(); nodata = json.load(open(hb.OUT)); assert r3 == 1 and nodata["status"].startswith("no data") and nodata["devices"] == "-", nodata
+print(json.dumps([r1, r2, d["devices"], d["compliant"], d["drift"], d["pending"], d["last_backup"],
+                  seen["login"], sorted(m.split()[0] for m in seen["methods"]) == ["GET", "GET", "POST"], "rtr" in text,
+                  oct(os.stat(os.path.join(st, "token")).st_mode & 0o777)]))
+PY
+)
+[ "$out" = '[0, 0, 3, 1, 1, 1, "2026-12-06T04:10:00Z", 3, true, false, "0o600"]' ] && ok "hcms-board: viewer login, counts only, re-login on 401, token 0600, GETs only" || bad "hcms-board: $out"
 
 echo "== deploy helpers"
 . deploy/lib.sh

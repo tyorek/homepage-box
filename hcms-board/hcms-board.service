@@ -1,0 +1,13 @@
+[Unit]
+Description=Publish HCMS compliance counts for Homepage (read-only viewer login)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=hcmsboard
+Group=hcmsboard
+StateDirectory=hcms-board
+StateDirectoryMode=0755
+EnvironmentFile=/etc/homepage/secrets.env
+ExecStart=/usr/local/sbin/hcms-board
+NoNewPrivileges=yes

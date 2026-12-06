@@ -35,7 +35,7 @@ mapfile -t strays < <(stray_files "$STAGE" /srv/digest/www /root | grep -v "^$(r
 echo "== stray files (${#strays[@]}; --prune-strays removes them)"; [ ${#strays[@]} -eq 0 ] || printf '  %s\n' "${strays[@]}"
 [ "$apply" = "--apply" ] || { echo "dry run only; add --apply to install $rev"; exit 0; }
 
-for u in labgraphs dnsprobe kumaboard; do id "$u" >/dev/null 2>&1 || useradd -r -M -d /nonexistent -s /usr/sbin/nologin "$u"; done
+for u in labgraphs dnsprobe kumaboard hcmsboard; do id "$u" >/dev/null 2>&1 || useradd -r -M -d /nonexistent -s /usr/sbin/nologin "$u"; done
 id digest >/dev/null 2>&1 || useradd -r -m -d /srv/digest -s /bin/sh digest
 install -d -m 755 -o root -g root /srv/digest/www; install -d -m 755 -o digest -g digest /srv/digest/incoming
 ts=$(date +%Y%m%d-%H%M%S); backup="$BK/homepage-before-$rev-$ts.tgz"

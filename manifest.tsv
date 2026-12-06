@@ -7,6 +7,9 @@ dns-probe/dns-probe.timer	/etc/systemd/system/dns-probe.timer	644	root:root	dns-
 kuma-board/kuma-board	/usr/local/sbin/kuma-board	755	root:root	-
 kuma-board/kuma-board.service	/etc/systemd/system/kuma-board.service	644	root:root	-
 kuma-board/kuma-board.timer	/etc/systemd/system/kuma-board.timer	644	root:root	kuma-board.timer
+hcms-board/hcms-board	/usr/local/sbin/hcms-board	755	root:root	-
+hcms-board/hcms-board.service	/etc/systemd/system/hcms-board.service	644	root:root	-
+hcms-board/hcms-board.timer	/etc/systemd/system/hcms-board.timer	644	root:root	hcms-board.timer
 viewer/www/kuma.html	/srv/digest/www/kuma.html	644	root:root	-
 viewer/www/index.html	/srv/digest/www/index.html	644	root:root	-
 viewer/www/graphs.html	/srv/digest/www/graphs.html	644	root:root	-

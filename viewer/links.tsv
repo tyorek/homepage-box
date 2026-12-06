@@ -5,3 +5,4 @@ news.md	/srv/digest/incoming/news.md
 dns.json	/var/lib/dns-probe/dns.json
 graphs.json	/var/lib/lab-graphs/graphs.json
 kuma.json	/var/lib/kuma-board/kuma.json
+hcms.json	/var/lib/hcms-board/hcms.json

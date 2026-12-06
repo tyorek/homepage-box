@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""hcms-board: publish HCMS's compliance counts for the Homepage "HCMS" tile (hcms-monitoring 0001).
+
+Runs every 60 s from hcms-board.timer on the Homepage container (192.168.99.8) as user hcmsboard.
+Logs in to HCMS (CT 120, 192.168.99.12:8741) as the local read-only `homepage` viewer
+(HOMEPAGE_VAR_HCMS_VIEWER_PASSWORD in /etc/homepage/secrets.env), reads /api/dashboard and /api/devices
+and writes counts only to /var/lib/hcms-board/hcms.json, which digest-viewer serves as hcms.json.
+No device names leave HCMS (Homepage is public). The JWT is kept in the state dir until it expires.
+Never calls anything but GETs after login: backups, approvals and restores stay in HCMS.
+"""
+import json, os, sys, time, urllib.error, urllib.request
+
+HCMS = os.environ.get("HCMS_URL", "http://192.168.99.12:8741").rstrip("/")
+USER = os.environ.get("HCMS_VIEWER_USER", "homepage")
+PASSWORD = os.environ.get("HOMEPAGE_VAR_HCMS_VIEWER_PASSWORD", "")
+LOGIN = os.environ.get("HCMS_LOGIN_PATH", "/api/auth/login")
+STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/hcms-board")
+OUT, TOKEN = os.path.join(STATE, "hcms.json"), os.path.join(STATE, "token")
+HOLD = os.path.join(STATE, "login-hold")   # HCMS locks a username for 10 min after 5 failed logins (security.py)
+HOLD_SECONDS = 660
+STALE_AFTER = 180           # seconds; the tile shows "stale" once updated is older than this
+
+# HCMS compliance states, with the spellings the API may use for each.
+STATES = {"compliant": ("compliant", "ok"), "drift": ("drift", "drifted"), "findings": ("findings", "finding"),
+          "pending": ("baseline pending approval", "baseline_pending", "pending_baseline", "baseline_pending_approval", "pending_approval", "pending"),
+          "unknown": ("unknown",), "error": ("error", "errors", "failed")}
+
+
+def call(path, token=None, body=None, want_cookie=False):
+    req = urllib.request.Request(f"{HCMS}{path}", data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        data = json.load(r)
+        if want_cookie:   # HCMS sets the JWT as the hcms_session cookie; the API also takes it as a Bearer header
+            for c in r.headers.get_all("Set-Cookie") or []:
+                if c.startswith("hcms_session="):
+                    data = {**(data if isinstance(data, dict) else {}), "_cookie": c.split(";", 1)[0].split("=", 1)[1]}
+        return data
+
+
+def login():
+    if not PASSWORD:
+        raise RuntimeError("HOMEPAGE_VAR_HCMS_VIEWER_PASSWORD is not set")
+    held = float(open(HOLD).read()) if os.path.exists(HOLD) else 0
+    if time.time() < held:
+        raise RuntimeError(f"login paused after a refused login, retry after {time.strftime('%H:%M', time.localtime(held))}")
+    try:
+        r = call(LOGIN, body={"username": USER, "password": PASSWORD}, want_cookie=True)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 429):   # don't keep the account locked by retrying every minute
+            with open(HOLD, "w") as f:
+                f.write(str(time.time() + HOLD_SECONDS))
+        raise
+    tok = r.get("_cookie") or r.get("access_token") or r.get("token")
+    if not tok:
+        raise RuntimeError(f"login reply has no token (no hcms_session cookie)")
+    fd = os.open(TOKEN, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(tok)
+    return tok
+
+
+def authed(path):
+    tok = open(TOKEN).read().strip() if os.path.exists(TOKEN) else login()
+    try:
+        return call(path, tok)
+    except urllib.error.HTTPError as e:
+        if e.code != 401:
+            raise
+        return call(path, login())
+
+
+def pick(d, names):
+    for n in names:
+        if isinstance(d.get(n), (int, float)):
+            return int(d[n])
+    return None
+
+
+def build(dash, devices):
+    comp = dash.get("compliance") if isinstance(dash.get("compliance"), dict) else dash
+    counts = {k: pick(comp, v) for k, v in STATES.items()}
+    devs = devices.get("devices", devices.get("items", [])) if isinstance(devices, dict) else devices or []
+    if any(v is None for v in counts.values()) and devs:   # fall back to counting the device list
+        for k, names in STATES.items():
+            if counts[k] is None:
+                counts[k] = sum(1 for d in devs if str(d.get("compliance_status") or d.get("compliance") or "").lower() in names)
+    last_ok = [d.get("last_backup_at") or d.get("last_backup") for d in devs if isinstance(d, dict)]
+    jobs = dash.get("running_jobs", dash.get("jobs_running"))
+    total = pick(dash, ("devices", "device_count", "total_devices"))
+    now = time.time()
+    return {"status": "ok", "updated": int(now), "updated_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), "stale_after": STALE_AFTER,
+            "devices": total if total is not None else len(devs),
+            "compliant": counts["compliant"] or 0, "drift": counts["drift"] or 0, "findings": counts["findings"] or 0,
+            "pending": counts["pending"] or 0, "unknown": counts["unknown"] or 0, "errors": counts["error"] or 0,
+            "running_jobs": len(jobs) if isinstance(jobs, list) else (jobs or 0),
+            "last_backup": max([str(x) for x in last_ok if x], default="")}
+
+
+def main():
+    try:
+        data = build(authed("/api/dashboard"), authed("/api/devices"))
+    except Exception as e:  # keep the last good file; the tile shows it as stale
+        print(f"hcms-board: {e}", file=sys.stderr)
+        if not os.path.exists(OUT) or json.load(open(OUT)).get("status") != "ok":
+            now = time.time()   # no good data yet: give the tile the reason instead of a 404
+            write({"status": f"no data: {str(e)[:80]}", "updated": int(now),
+                   "updated_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+                   **{k: "-" for k in ("devices", "compliant", "drift", "findings", "pending", "unknown", "errors")}})
+        return 1
+    write(data)
+    return 0
+
+
+def write(data):
+    tmp = OUT + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+    os.replace(tmp, OUT)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

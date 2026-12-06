@@ -11,6 +11,7 @@ The installed revision is recorded in `/etc/homepage-box-DEPLOYED` on the contai
 | lab-graphs | `lab-graphs/lab-graphs` (collector), `lab-graphs.service` | `labgraphs`, long-running, writes `/var/lib/lab-graphs/graphs.json` |
 | dns-probe | `dns-probe/dns-probe`, `.service`, `.timer` | `dnsprobe`, every minute, writes `/var/lib/dns-probe/dns.json`, including days left on each DoT certificate as served; pushes the `KUMA_PUSH_CERT_<NODE>` monitors from `/etc/homepage/secrets.env` (down at 14 days or less) |
 | kuma-board | `kuma-board/kuma-board`, `.service`, `.timer` | `kumaboard`, every 30 s, reads Kuma's public status-page API for "lab" and writes `/var/lib/kuma-board/kuma.json` for `viewer/www/kuma.html` (the Homepage Uptime Kuma tile) |
+| hcms-board | `hcms-board/hcms-board`, `.service`, `.timer` | `hcmsboard`, every 60 s, logs in to HCMS (192.168.99.12:8741) as the read-only `homepage` viewer and writes counts only to `/var/lib/hcms-board/hcms.json` for the Homepage HCMS tile (hcms-monitoring 0001) |
 | viewer | `viewer/www/*.html`, `digest-viewer.service`, `viewer/links.tsv` | `nobody`, static server on :8090 |
 | Homepage | `homepage/config/*`, `homepage.service` | `homepage`, port 3000 |
 

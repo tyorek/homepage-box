@@ -29,6 +29,29 @@
           username: '{{HOMEPAGE_VAR_PROXMOX_TOKEN_ID}}'
           password: '{{HOMEPAGE_VAR_PROXMOX_TOKEN_SECRET}}'
           node: pve
+    - HCMS:
+        href: https://hcms.example.com/
+        description: Config backups and compliance (CT 120); counts only, actions stay in HCMS
+        widget:
+          type: customapi
+          url: http://127.0.0.1:8090/hcms.json
+          refreshInterval: 60000
+          mappings:
+            - field: devices
+              label: Devices
+            - field: compliant
+              label: Compliant
+            - field: drift
+              label: Drift
+            - field: pending
+              label: Baselines pending
+            - field: errors
+              label: Errors
+            - field: status
+              label: Status
+            - field: updated_iso
+              label: Updated
+              format: relativeDate
     - DNS queries:
         description: Technitium LAN vs DMZ, last 60 min
         widget:

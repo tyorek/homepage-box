@@ -1,0 +1,9 @@
+[Unit]
+Description=Run hcms-board every 60 seconds
+
+[Timer]
+OnCalendar=*-*-* *:*:15
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
