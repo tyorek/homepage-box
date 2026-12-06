@@ -114,6 +114,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Set-Cookie", "hcms_session=t%d; HttpOnly; Path=/; SameSite=lax" % seen["login"]); self.end_headers()
         self.wfile.write(json.dumps({"user": {"username": "homepage", "role": "viewer"}}).encode())
     def do_GET(self):
+        if self.path.startswith("/api/push/"): seen.setdefault("push", []).append(self.path); return self.reply(200, {"ok": True})
         seen["methods"].add("GET " + self.path)
         if self.headers.get("Authorization") != "Bearer t%d" % seen["login"]: return self.reply(401, {})
         if self.path == "/api/dashboard": return self.reply(200, {"devices": 3, "compliance": {"compliant": 1, "drift": 1, "findings": 0, "unknown": 0, "error": 0, "baseline pending approval": 1}, "running_jobs": 0})
@@ -121,12 +122,13 @@ class H(http.server.BaseHTTPRequestHandler):
                          {"name": "dc01", "last_backup_at": "2026-12-06T04:10:00Z", "last_backup_status": "failed"}])
     def log_message(self, *a): pass
 srv = http.server.HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
-os.environ["HCMS_URL"] = f"http://127.0.0.1:{srv.server_port}"
+os.environ["HCMS_URL"] = f"http://127.0.0.1:{srv.server_port}"; os.environ["KUMA_PUSH_HCMS_PENDING"] = f"http://127.0.0.1:{srv.server_port}/api/push/T?status=up"
 spec = importlib.util.spec_from_loader("hb", importlib.machinery.SourceFileLoader("hb", sys.argv[1]))
 hb = importlib.util.module_from_spec(spec); spec.loader.exec_module(hb)
 r1 = hb.main(); d = json.load(open(os.path.join(st, "hcms.json")))
 open(os.path.join(st, "token"), "w").write("expired"); r2 = hb.main()
 text = open(os.path.join(st, "hcms.json")).read()
+assert seen.get("push") and all("status=down" in p and "1+baseline" in p and p.count("?") == 1 for p in seen["push"]), seen.get("push")
 st2 = tempfile.mkdtemp(); hb.OUT = os.path.join(st2, "hcms.json"); hb.TOKEN = os.path.join(st2, "token"); hb.PASSWORD = ""
 hb.PASSWORD = "wrong"; hb.HOLD = os.path.join(st2, "login-hold"); n0 = seen["login"]
 hb.main(); hb.main(); assert seen["login"] == n0 + 1 and "paused" in json.load(open(hb.OUT))["status"], (seen["login"], n0)

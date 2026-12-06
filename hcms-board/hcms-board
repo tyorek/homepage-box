@@ -6,9 +6,10 @@ Logs in to HCMS (CT 120, 192.168.99.12:8741) as the local read-only `homepage` v
 (HOMEPAGE_VAR_HCMS_VIEWER_PASSWORD in /etc/homepage/secrets.env), reads /api/dashboard and /api/devices
 and writes counts only to /var/lib/hcms-board/hcms.json, which digest-viewer serves as hcms.json.
 No device names leave HCMS (Homepage is public). The JWT is kept in the state dir until it expires.
+Optionally pushes Kuma 'HCMS pending baselines' (KUMA_PUSH_HCMS_PENDING in secrets.env).
 Never calls anything but GETs after login: backups, approvals and restores stay in HCMS.
 """
-import json, os, sys, time, urllib.error, urllib.request
+import json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
 HCMS = os.environ.get("HCMS_URL", "http://192.168.99.12:8741").rstrip("/")
 USER = os.environ.get("HCMS_VIEWER_USER", "homepage")
@@ -18,6 +19,7 @@ STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/hcms-board")
 OUT, TOKEN = os.path.join(STATE, "hcms.json"), os.path.join(STATE, "token")
 HOLD = os.path.join(STATE, "login-hold")   # HCMS locks a username for 10 min after 5 failed logins (security.py)
 HOLD_SECONDS = 660
+PENDING_PUSH = os.environ.get("KUMA_PUSH_HCMS_PENDING", "")   # Kuma push monitor "HCMS pending baselines"
 STALE_AFTER = 180           # seconds; the tile shows "stale" once updated is older than this
 
 # HCMS compliance states, with the spellings the API may use for each.
@@ -109,7 +111,20 @@ def main():
                    **{k: "-" for k in ("devices", "compliant", "drift", "findings", "pending", "unknown", "errors")}})
         return 1
     write(data)
+    push_pending(data["pending"])
     return 0
+
+
+def push_pending(pending):
+    """Kuma 'HCMS pending baselines': down while any baseline waits for approval (HCMS has no push for it)."""
+    if not PENDING_PUSH:
+        return
+    q = urllib.parse.urlencode({"status": "down" if pending else "up",
+                                "msg": f"{pending} baseline(s) waiting for approval in HCMS" if pending else "ok"})
+    try:
+        urllib.request.urlopen(f"{PENDING_PUSH.split('?', 1)[0]}?{q}", timeout=8).read()
+    except Exception as e:
+        print(f"hcms-board: Kuma push failed: {e}", file=sys.stderr)
 
 
 def write(data):
